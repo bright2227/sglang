@@ -10,6 +10,7 @@ Run:  python -m pytest test/registered/unit/plugins/test_load_plugins.py -v
 
 from unittest.mock import MagicMock, patch
 
+from sglang.srt.environ import envs
 from sglang.srt.plugins import (
     GENERAL_PLUGINS_GROUP,
     PLATFORM_PLUGINS_GROUP,
@@ -141,17 +142,12 @@ class TestLoadPlugins(CustomTestCase):
         self.assertIn("other-pkg", excluded)
 
     @patch("sglang.srt.plugins.entry_points")
-    @patch("sglang.srt.plugins.envs")
-    def test_load_hooks_for_selected_platform_in_shared_distribution(
-        self, mock_envs, mock_eps
-    ):
-        """A selected platform keeps its hooks when its package offers other platforms."""
-        mock_envs.SGLANG_PLATFORM.get.return_value = "rb3"
-        mock_envs.SGLANG_PLUGINS.get.return_value = ""
-        executed_hooks = []
+    def test_load_hooks_for_selected_platform_in_shared_distribution(self, mock_eps):
+        """Run the selected package's plugin even when it offers other platforms."""
+        executed_plugins = []
 
-        def rb3_hook():
-            executed_hooks.append("rb3_hook")
+        def rb3_plugin():
+            executed_plugins.append("rb3_hook")
 
         other_hook = _make_ep("other_hook", dist_name="other-pkg")
         entry_points_by_group = {
@@ -161,15 +157,16 @@ class TestLoadPlugins(CustomTestCase):
                 _make_ep("other_platform", dist_name="other-pkg"),
             ],
             GENERAL_PLUGINS_GROUP: [
-                _make_ep("rb3_hook", dist_name="shared-pkg", load_fn=rb3_hook),
+                _make_ep("rb3_hook", dist_name="shared-pkg", load_fn=rb3_plugin),
                 other_hook,
             ],
         }
         mock_eps.side_effect = lambda *, group: entry_points_by_group[group]
 
-        load_plugins()
+        with envs.SGLANG_PLATFORM.override("rb3"), envs.SGLANG_PLUGINS.override(""):
+            load_plugins()
 
-        self.assertEqual(executed_hooks, ["rb3_hook"])
+        self.assertEqual(executed_plugins, ["rb3_hook"])
         other_hook.load.assert_not_called()
 
     @patch("sglang.srt.plugins.HookRegistry")
